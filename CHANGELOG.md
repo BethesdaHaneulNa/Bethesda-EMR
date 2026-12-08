@@ -1,5 +1,37 @@
 # Changelog
 
+## v1.10.0 — 2026-12-08
+
+One request from the site: the pharmacy sees the disposables with the medicines. **This
+version changes the database** (069: two columns on `order_item`); the updater backs the
+database up first, as always. The pharmacy, supply, reception, billing, consultation, mobile
+and statistics tests pass on the released tree (pharmacy: 16 checks new).
+
+### Pharmacy → Waiting: the consultation's supplies, under its medicines
+The site, 2026-12-08: the pharmacy "can only see the prescribed medicines … they want to
+also see the disposable. This will allow them to prepare any disposable items along with
+the medicines". Until now a supply (syringe, gauze, gloves…) entered by the doctor was only
+on the bill at the till; the pharmacy's lists read the prescriptions alone.
+- A finished consultation's supply lines now show in the pharmacy's **Waiting** list: in the
+  patient's row ("2 ord. · 2 suppl.", and the names), and in a **🩹 Supplies** box under the
+  prescription table - item and code, quantity with its unit, the doctor's note. The search
+  box finds a supply by name or code too.
+- A patient with supplies and no medicine is in the list as well.
+- **✓ Finish dispensing** hands out both at once: the prescriptions as before, and the
+  supply lines are stamped as handed out (who, when). The patient then moves to
+  **Dispensed**, where the supplies are listed with the medicines. A supply the doctor adds
+  afterwards brings the patient back to **Waiting** with that line alone.
+- Nothing changes for the stock: a supply still leaves the shelf count when the doctor
+  enters it (1.7.0), and the pharmacy's button moves no supply stock. The bill is unchanged.
+- An installed clinic's existing supply lines are marked as already handed out by the
+  migration (a date, no person), so nothing old piles up in **Waiting** after the update,
+  and they do not appear in **Dispensed**.
+- `GET /api/pharmacy/pending`, `/patient/:id/pending` and `/completed` return `supplies` and
+  `supply_count` beside `prescriptions`; `PUT /api/pharmacy/consultations/:id/dispense`
+  returns `supplies_count` and `supplies`. Migration `069_pharmacy_supply_handout.sql`
+  (`order_item.dispensed_at`, `dispensed_by`). 068 is not part of this version: it belongs
+  to the laboratory instruments work still on `develop`.
+
 ## v1.9.1 — 2026-11-17
 
 One table the site asked for, five days after 1.9.0. **This version does not change the

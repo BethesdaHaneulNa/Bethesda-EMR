@@ -122,7 +122,7 @@ Les ordonnances types se créent et se modifient dans **Paramètres** (administr
 ### 7. Examens, imagerie, actes
 
 1. Tapez le code ou le nom (par exemple `CBC`, `Chest`, `glove`) dans la même case, puis Entrée. La liste montre **LABO**, l'appareil (`CR`, `US`…), **ACTE** ou **CONSO** (un consommable : gants, seringue, suture, pansement…). **WL** : l'examen part tout de suite vers l'appareil d'imagerie.
-   - Un **consommable** se facture comme un acte (quantité × jours × prix) et **sort du stock** dès qu'il est posé (Pharmacie → 🩹 Consommables). Mettez dans **Qté** le nombre de pièces ; retirer la ligne ou baisser la quantité remet les pièces en stock.
+   - Un **consommable** se facture comme un acte (quantité × jours × prix) et **sort du stock** dès qu'il est posé (Pharmacie → 🩹 Consommables). Quand vous terminez la consultation, la pharmacie le voit dans **En attente**, sous les médicaments du patient, et le prépare avec eux (depuis la version 1.10.0). Mettez dans **Qté** le nombre de pièces ; retirer la ligne ou baisser la quantité remet les pièces en stock.
 2. Un examen de laboratoire ou d'imagerie arrive toujours avec **1 · 1 · 1** (quantité, fois, jours) — aussi un acte fait sur un appareil (endoscopie, rectoscopie). La case **Posologie** d'un examen ou d'un acte arrive vide ; vous pouvez y écrire un mot (`PRN`, `matin et soir` — 20 caractères au plus).
 3. Facturation : **quantité × jours**. Par exemple une injection une fois par jour pendant 5 jours = `1` · `1` · `5` → « facturé 5 fois » sous le nom. Attention : **2 jours sur un examen le facture deux fois.**
 4. Le laboratoire voit l'examen dès qu'il est ajouté. Le résultat apparaît tout seul en moins de 30 secondes : la colonne de droite passe de **En attente** à **Résultat reçu**.

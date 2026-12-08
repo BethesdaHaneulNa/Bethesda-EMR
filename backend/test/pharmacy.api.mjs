@@ -162,10 +162,95 @@ async function scenario(label, lines) {
   check('T5 a date that is not a day → 400', bad.every(r => r.status === 400), bad.map(r => r.status));
 }
 
+// T6 — supplies (1.10.0): the disposables the doctor put on the consultation wait at the
+// pharmacy with the medicines and are handed out by the same button. Their count left the
+// shelf when the doctor entered them, so the pharmacy moves no supply stock.
+const supTag = String(Date.now()).slice(-6);
+async function newSupply(code, name) {
+  const r = await call('POST', '/admin/order-codes', { code, name, code_type: 'supply', group_name: 'Supply', price: 500, price_clinic: 500, unit: 'Unit', min_stock: 0 }, A);
+  if (r.status !== 201) throw new Error('could not create ' + code + ' ' + JSON.stringify(r));
+  await call('POST', '/supply/stock/' + r.data.id + '/receive', { qty: 50 }, A);
+  return r.data;
+}
+async function supplyStock(id) { return Number((await call('GET', '/supply/stock', null, A)).data.find(x => x.id === id).stock_qty); }
+function addSupply(cid, sup, qty, memo) {
+  return call('POST', '/consultations/' + cid + '/orders', { order_code_id: sup.id, order_code: sup.code, order_name: sup.name, code_type: 'supply', dose: '', frequency: 1, days: 1, quantity: qty, unit_price: sup.price, memo: memo || '' }, A);
+}
+const mine = (list, cid) => (list.data || []).filter(g => g.consultation_id === cid);
+{
+  const syringe = await newSupply('TST-SYR-' + supTag, 'Test syringe 5 ml');
+  const gauze = await newSupply('TST-GAZ-' + supTag, 'Test gauze');
+
+  // (a) supplies only, no medicine
+  const p = (await call('POST', '/patients', { last_name: 'TEST', first_name: 'T6a', gender: 'M', date_of_birth: '1985-05-05' }, A)).data;
+  const v = (await call('POST', '/visits', { patient_id: p.id, visit_type: 'newVisit', department_id: DEPT }, A)).data;
+  const c = (await call('POST', '/consultations', { visit_id: v.id, patient_id: p.id }, A)).data;
+  const l1 = await addSupply(c.id, syringe, 2, 'for the injection');
+  check('T6 supply line added', l1.status < 300 && l1.data.code_type === 'supply', l1.data);
+  const gone = (await addSupply(c.id, gauze, 1)).data;
+  await call('DELETE', '/consultations/order/' + gone.id, null, A);
+  check('T6 open consultation is not at the pharmacy', mine(await call('GET', '/pharmacy/pending', null, B), c.id).length === 0);
+  const early = await call('PUT', '/pharmacy/consultations/' + c.id + '/dispense', {}, B);
+  check('T6 open consultation cannot be handed out (404)', early.status === 404, early.status);
+  await call('PUT', '/consultations/' + c.id + '/complete', {}, A);
+  const sBefore = await supplyStock(syringe.id);
+  let g = mine(await call('GET', '/pharmacy/pending', null, B), c.id);
+  check('T6 supplies-only consultation waits at the pharmacy', g.length === 1 && Number(g[0].rx_count) === 0 && Number(g[0].supply_count) === 1
+    && g[0].prescriptions.length === 0 && g[0].supplies.length === 1, g[0] && [g[0].rx_count, g[0].supply_count]);
+  const sl = g[0] && g[0].supplies[0];
+  check('T6 line carries name, code, pieces, unit, note', sl && sl.order_name === 'Test syringe 5 ml' && sl.order_code === syringe.code
+    && sl.pieces === 2 && sl.unit === 'Unit' && sl.memo === 'for the injection', sl);
+  const pt = await call('GET', '/pharmacy/patient/' + p.id + '/pending', null, B);
+  check('T6 found by the patient search too', pt.status === 200 && pt.data.groups.some(x => x.consultation_id === c.id && x.supplies.length === 1));
+  const [r1, r2] = await Promise.all([
+    call('PUT', '/pharmacy/consultations/' + c.id + '/dispense', {}, A),
+    call('PUT', '/pharmacy/consultations/' + c.id + '/dispense', {}, B),
+  ]);
+  const st = [r1.status, r2.status].sort();
+  const won = r1.status === 200 ? r1 : r2;
+  check('T6 two at once: one hands out, one refused', st[0] === 200 && st[1] === 404, st);
+  check('T6 answer counts the supplies', won.data.supplies_count === 1 && won.data.dispensed_count === 0, [won.data.supplies_count, won.data.dispensed_count]);
+  check('T6 handing out moves no supply stock', (await supplyStock(syringe.id)) === sBefore, { sBefore, now: await supplyStock(syringe.id) });
+  check('T6 no longer waiting', mine(await call('GET', '/pharmacy/pending', null, B), c.id).length === 0);
+  let done = mine(await call('GET', '/pharmacy/completed', null, B), c.id);
+  check('T6 on the dispensed list, with who handed it out', done.length === 1 && done[0].supplies.length === 1 && Number(done[0].rx_count) === 0
+    && !!done[0].dispensed_at && !!done[0].dispensed_by_name, done[0] && [done[0].supplies.length, done[0].dispensed_by_name]);
+
+  // (b) medicine and supply together, then a supply added afterwards
+  const s = await scenario('T6b', [['ZINC', 3]]);
+  // scenario() completes the consultation; the doctor adds the supply to it after that
+  const added = await addSupply(s.c.id, gauze, 4);
+  g = mine(await call('GET', '/pharmacy/pending', null, B), s.c.id);
+  if (added.status < 300) {
+    check('T6 medicine and supply on one row', g.length === 1 && Number(g[0].rx_count) === 1 && Number(g[0].supply_count) === 1, g[0] && [g[0].rx_count, g[0].supply_count]);
+    const zBefore = await stock('ZINC');
+    const d1 = await call('PUT', '/pharmacy/consultations/' + s.c.id + '/dispense', {}, A);
+    check('T6 one press hands out both', d1.status === 200 && d1.data.dispensed_count === 1 && d1.data.supplies_count === 1, d1.data && [d1.data.dispensed_count, d1.data.supplies_count]);
+    check('T6 medicine stock still taken once', (await stock('ZINC')) === zBefore - 3);
+    await addSupply(s.c.id, syringe, 1);
+    g = mine(await call('GET', '/pharmacy/pending', null, B), s.c.id);
+    check('T6 a supply added later waits alone', g.length === 1 && Number(g[0].rx_count) === 0 && g[0].supplies.length === 1 && g[0].supplies[0].order_code === syringe.code, g[0] && g[0].supplies);
+    await call('PUT', '/pharmacy/consultations/' + s.c.id + '/dispense', {}, B);
+    done = mine(await call('GET', '/pharmacy/completed', null, B), s.c.id);
+    check('T6 one dispensed row: 1 medicine, 2 supplies, both names', done.length === 1 && Number(done[0].rx_count) === 1 && done[0].supplies.length === 2
+      && /Test Admin/.test(done[0].dispensed_by_name) && /Test Pharmacist/.test(done[0].dispensed_by_name), done[0] && [done[0].rx_count, done[0].supplies.length, done[0].dispensed_by_name]);
+  } else {
+    check('T6 supply on a finished consultation (' + added.status + ')', false, added.data);
+  }
+}
+
 // Leave a few waiting patients for the screen check
 if (process.argv.includes('--ui')) {
   await scenario('ALG-Screen', [['AMOX500', 21], ['PCM500', 15], ['SALB', 1]]);
   await scenario('Screen2', [['OMEP20', 14]]);
+  // medicines with supplies, and supplies alone (1.10.0)
+  const sy = await newSupply('TST-UI-SYR-' + supTag, 'Seringue 5 ml');
+  const gz = await newSupply('TST-UI-GAZ-' + supTag, 'Compresse stérile 10x10');
+  const s3 = await scenario('Screen3', [['AMOX500', 21], ['PCM500', 15]]);
+  await addSupply(s3.c.id, sy, 2, 'pour injection');
+  await addSupply(s3.c.id, gz, 5);
+  const s4 = await scenario('Screen4', []);
+  await addSupply(s4.c.id, gz, 3, 'pansement');
   console.log('screen patients created');
 }
 console.log(fails ? fails + ' FAILED' : 'ALL PASS');

@@ -21,6 +21,10 @@ function timeText(v, locale){
   try { return new Date(raw).toLocaleString(locale || 'en-GB', { hour12:false }); } catch(e){ return raw; }
 }
 function isExternal(rx){ return rx.dispense_type === 'external'; }
+// The supplies of a consultation (1.10.0): the disposables the doctor put on it, waiting
+// to be handed out with the medicines - or handed out, on the dispensed tab.
+function suppliesOf(v){ return (v && v.supplies) || []; }
+function supplyQty(s){ var n = Number(s.pieces); return (n > 0 ? n : 1) + (s.unit ? ' ' + s.unit : ''); }
 // '{ago}' style placeholders in a translated sentence, so word order can differ per language.
 function fill(s, v){ return String(s || '').replace(/\{(\w+)\}/g, function(m, k){ return v[k] != null ? v[k] : m; }); }
 
@@ -286,7 +290,7 @@ export default function PharmacyPage() {
   }
   // The search box over the list works as the lab's does (clinic manager, 2026-10-01: alike
   // where alike reads better): it only narrows the list on screen - the work date's list
-  // of the chosen tab - by patient name, chart number or drug; spaces around the text are
+  // of the chosen tab - by patient name, chart number, drug or supply; spaces around the text are
   // ignored and the two names match in either order. The tabs' numbers stay the whole
   // day's, and the text stays when the tab or the work date changes.
   var filtered = useMemo(function(){
@@ -296,7 +300,8 @@ export default function PharmacyPage() {
       var name = fold(patientName(v) + ' ' + (v.first_name || '') + ' ' + (v.last_name || ''));   // either order of the two names
       var chart = fold(v.chart_no);
       var drugs = fold((v.prescriptions || []).map(function(r){ return (r.drug_name || '') + ' ' + (r.drug_code || ''); }).join(' '));
-      return name.indexOf(s) >= 0 || chart.indexOf(s) >= 0 || drugs.indexOf(s) >= 0;
+      var sups = fold(suppliesOf(v).map(function(o){ return (o.order_name || '') + ' ' + (o.order_code || ''); }).join(' '));
+      return name.indexOf(s) >= 0 || chart.indexOf(s) >= 0 || drugs.indexOf(s) >= 0 || sups.indexOf(s) >= 0;
     });
   }, [activeList, q]);
 
@@ -313,6 +318,9 @@ export default function PharmacyPage() {
   // longest word, and each row is its own grid - so on a 1366 laptop « Dose/prise » and
   // « Posologie » squeezed the drug name to 117px and rows did not line up with the head.
   var RX_COLS = 'minmax(0,1.9fr) minmax(0,.8fr) minmax(0,.85fr) minmax(0,.5fr) minmax(0,.5fr) minmax(0,.8fr) minmax(0,.85fr) minmax(0,.8fr)';
+  // The supplies under them: name (with its code), quantity, the doctor's note.
+  var SUP_COLS = 'minmax(0,3.2fr) minmax(0,1fr) minmax(0,2fr)';
+  var selRx = (sel && sel.prescriptions) || [], selSup = suppliesOf(sel);
 
   var bd='var(--border)', bd2='var(--border-2)', scBg='var(--panel-head)', pn='var(--panel)', tx='var(--text)', t2='var(--text-2)', t3='var(--text-3)';
   var green='var(--ok)', violet='var(--violet)';
@@ -327,10 +335,10 @@ export default function PharmacyPage() {
         <div style={Object.assign({}, ROW_NAME, { minWidth:0, overflowWrap:'anywhere' })}>{patientName(v)}</div>
         <div style={tab==='pending'?rowTag('var(--warn-a18)','var(--warn-ink)'):rowTag('var(--ok-a18)','var(--ok-text)')}>{tab==='pending'?t.waiting:t.completed}</div>
       </div>
-      <div style={Object.assign({}, ROW_SUB, { marginTop:3 })}>{v.chart_no} · {v.rx_count} {t.rxUnit}</div>
+      <div style={Object.assign({}, ROW_SUB, { marginTop:3 })}>{v.chart_no}{Number(v.rx_count) > 0 ? ' · ' + v.rx_count + ' ' + t.rxUnit : ''}{suppliesOf(v).length ? ' · ' + suppliesOf(v).length + ' ' + t.ph_supplyUnit : ''}</div>
       {badge ? <div style={{ display:'inline-block', marginTop:4, color:'var(--warn-text)', background:'var(--warn-a20)', border:'1px solid var(--warn-a50)', borderRadius:4, padding:'1px 6px', fontSize: 13, fontWeight:800 }}>{badge}</div> : null}
       <div style={Object.assign({}, ROW_NOTE, { color:t3, marginTop:2 })}>{timeText(v, locale)}</div>
-      <div style={Object.assign({}, ROW_NOTE, { color:t3, marginTop:2, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' })}>{(v.prescriptions||[]).map(function(r){return r.drug_name;}).join(', ')}</div>
+      <div style={Object.assign({}, ROW_NOTE, { color:t3, marginTop:2, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' })}>{(v.prescriptions||[]).map(function(r){return r.drug_name;}).concat(suppliesOf(v).map(function(o){return o.order_name;})).join(', ')}</div>
     </div>;
   }
 
@@ -427,7 +435,7 @@ export default function PharmacyPage() {
             </div>
 
             <div style={{ padding:16, overflow:'auto', flex:1, minHeight:0 }}>
-              <div style={{ background:pn, border:'1px solid '+bd, borderRadius:8, overflow:'hidden' }}>
+              {selRx.length ? <div style={{ background:pn, border:'1px solid '+bd, borderRadius:8, overflow:'hidden' }}>
                 <div style={{ display:'grid', gridTemplateColumns:RX_COLS, gap:0, background:'var(--panel-2)', borderBottom:'1px solid '+bd, color:t3, fontSize: 14, fontWeight:800 }}>
                   {[t.colDrugName,t.ph_colDaily,t.ph_colPerDose,t.colFreq,t.colDays,t.ph_colDirections,t.colQty,t.colMemo].map(function(h){return <div key={h} style={{ padding:'8px 7px' }}>{h}</div>;})}
                 </div>
@@ -469,7 +477,29 @@ export default function PharmacyPage() {
                     <div style={{ padding:'10px 7px', overflowWrap:'anywhere', color:t2 }}>{rx.memo || '-'}</div>
                   </div>;
                 })}
-              </div>
+              </div> : null}
+              {/* The disposables of the same consultation (asked from the clinic, 2026-12-08):
+                  prepared and handed out with the medicines. Their count left the shelf when
+                  the doctor entered them, so nothing here moves stock - the note says so. */}
+              {selSup.length ? <div style={{ background:pn, border:'1px solid var(--teal)', borderRadius:8, overflow:'hidden', marginTop: selRx.length ? 14 : 0 }}>
+                <div style={{ display:'flex', alignItems:'baseline', flexWrap:'wrap', gap:'2px 10px', padding:'8px 9px', background:'var(--teal-a15)', borderBottom:'1px solid '+bd }}>
+                  <div style={{ color:'var(--teal-ink)', fontSize: 15, fontWeight:900 }}>🩹 {t.ph_tabSupplies} ({selSup.length})</div>
+                  {tab==='pending' ? <div style={{ color:t3, fontSize: 13 }}>{t.ph_suppliesNote}</div> : null}
+                </div>
+                <div style={{ display:'grid', gridTemplateColumns:SUP_COLS, gap:0, background:'var(--panel-2)', borderBottom:'1px solid '+bd, color:t3, fontSize: 14, fontWeight:800 }}>
+                  {[t.ph_colSupply,t.colQty,t.colMemo].map(function(h){return <div key={h} style={{ padding:'8px 7px' }}>{h}</div>;})}
+                </div>
+                {selSup.map(function(o){
+                  return <div key={'s' + o.id} style={{ display:'grid', gridTemplateColumns:SUP_COLS, borderBottom:'1px solid '+bd, fontSize: 16 }}>
+                    <div style={{ padding:'10px 7px', overflowWrap:'anywhere', fontWeight:800, color:tx }}>
+                      <div>{o.order_name}</div>
+                      <div style={{ color:t3, fontSize: 16, marginTop:2 }}>{o.order_code}</div>
+                    </div>
+                    <div style={{ padding:'10px 7px', overflowWrap:'anywhere', color:tx, fontWeight:800 }}>{supplyQty(o)}</div>
+                    <div style={{ padding:'10px 7px', overflowWrap:'anywhere', color:t2 }}>{o.memo || '-'}</div>
+                  </div>;
+                })}
+              </div> : null}
             </div>
 
             {tab==='pending' ? <div style={{ flexShrink:0, padding:'10px 16px', borderTop:'1px solid '+bd, background:'var(--panel-2)', display:'flex', justifyContent:'flex-end' }}>

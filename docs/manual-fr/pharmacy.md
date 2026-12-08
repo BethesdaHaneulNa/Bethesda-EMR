@@ -1,6 +1,6 @@
 # Pharmacie
 
-L'écran **Pharmacie** sert à remettre les médicaments prescrits par le médecin, à imprimer l'ordonnance pour une pharmacie extérieure et à tenir le stock (entrées, inventaire, rebut, rapport de fin de mois). Il n'y a pas de pharmacien sur place : c'est l'infirmier ou l'infirmière qui l'utilise. Un compte infirmier ouvre **Enregistrement**, **Pharmacie** et **Laboratoire**.
+L'écran **Pharmacie** sert à remettre les médicaments prescrits par le médecin et les consommables qu'il a posés sur la consultation, à imprimer l'ordonnance pour une pharmacie extérieure et à tenir le stock (entrées, inventaire, rebut, rapport de fin de mois). Il n'y a pas de pharmacien sur place : c'est l'infirmier ou l'infirmière qui l'utilise. Un compte infirmier ouvre **Enregistrement**, **Pharmacie** et **Laboratoire**.
 
 ## En bref
 
@@ -9,7 +9,7 @@ L'écran **Pharmacie** sert à remettre les médicaments prescrits par le médec
 3. Lisez l'encadré rouge **Allergies** s'il apparaît.
 4. Pour chaque médicament, laissez **Interne** (remis ici) ou choisissez **Externe** (acheté dehors).
 5. S'il y a un médicament **Externe** : cliquez sur **💊 Ordonnance ext.**, puis **Émettre**, puis **🖨 Réimprimer**.
-6. Préparez les médicaments **Interne** : le nombre à remettre est dans la colonne **Qté**.
+6. Préparez les médicaments **Interne** : le nombre à remettre est dans la colonne **Qté**. S'il y a un cadre **🩹 Consommables** en dessous, préparez-les aussi.
 7. Cliquez sur **✓ Terminer délivrance**, puis sur **OK**.
 8. Le patient passe dans **Délivré**. Passez au patient suivant.
 
@@ -37,7 +37,7 @@ Ce qui peut apparaître en jaune ou en rouge :
 ### Remettre les médicaments
 
 1. Cliquez sur **Pharmacie**, puis sur **En attente**. En haut à gauche, **Date de travail** indique la date affichée : aujourd'hui, sauf si vous l'avez changée. Seuls les patients venus ce jour-là et dont la consultation est terminée sont dans la liste, dans l'ordre où le médecin a terminé.
-   - Pour trouver vite un patient, tapez une partie du nom, du numéro de dossier ou du médicament dans **Patient / N° dossier / Médicament**. Le nom et le prénom peuvent être tapés dans un ordre ou dans l'autre, et les accents ne comptent pas (« helene » trouve **Hélène**, « paracetamol » trouve **Paracétamol**) ; c'est pareil dans les cases de recherche du **Stock** et des **Consommables**. Si rien ne correspond, la liste affiche « … : aucun patient de cette liste ne correspond » : effacez la case pour revoir toute la liste.
+   - Pour trouver vite un patient, tapez une partie du nom, du numéro de dossier, du médicament ou du consommable dans **Patient / N° dossier / Médicament ou consommable**. Le nom et le prénom peuvent être tapés dans un ordre ou dans l'autre, et les accents ne comptent pas (« helene » trouve **Hélène**, « paracetamol » trouve **Paracétamol**) ; c'est pareil dans les cases de recherche du **Stock** et des **Consommables**. Si rien ne correspond, la liste affiche « … : aucun patient de cette liste ne correspond » : effacez la case pour revoir toute la liste.
 2. Cliquez sur le patient. Lisez l'encadré **Allergies** s'il y en a un.
    - À droite, **Dossier Patient** montre une carte par consultation : la date, le service et le médecin, puis le début de la note et sa dernière ligne. C'est sur cette dernière ligne que le médecin écrit en général la suite (exemple : « Contrôle dans 3 jours »). Rappelez-la au patient en lui remettant ses médicaments.
    - Pour lire toute la note, cliquez sur la carte ; **← Retour** revient à la liste. Rien ne se modifie ici.
@@ -46,7 +46,10 @@ Ce qui peut apparaître en jaune ou en rouge :
    - **Externe** : le patient l'achète dans une pharmacie extérieure. Il ne sort pas du stock et n'est pas facturé ici.
 4. En haut à droite, **Médicaments (interne)** donne le prix des médicaments **Interne** : c'est ce que la caisse demandera.
 5. Préparez les médicaments **Interne** et remettez-les au patient.
-6. Cliquez sur **✓ Terminer délivrance**, puis sur **OK**. Le stock est déduit à ce moment-là.
+6. Sous les médicaments, le cadre **🩹 Consommables** (depuis la version 1.10.0) montre ce que le médecin a posé sur la consultation : seringue, compresses, gants… avec la **Qté** et sa **Note**. Préparez-les en même temps. Dans la liste de gauche, la ligne du patient les compte (exemple : « 2 ord. · 2 cons. »).
+   - Un patient qui n'a **que** des consommables, sans médicament, est aussi dans **En attente**.
+   - Les consommables sont déjà sortis du stock, au moment où le médecin les a saisis : rien ne bouge ici.
+7. Cliquez sur **✓ Terminer délivrance**, puis sur **OK**. Le stock des médicaments est déduit à ce moment-là, et les consommables sont notés comme remis. Si le médecin ajoute un consommable après, le patient revient dans **En attente** avec cette seule ligne.
 
 Les médicaments remis au patient ne sont pas repris. Si un médicament est parti par erreur (mauvais médicament, mauvais nombre), comptez le rayon et corrigez le stock dans **📦 Stock** avec **Inventaire**, en écrivant le motif dans **Note**. S'il faut rembourser le patient, prévenez l'administrateur.
 
@@ -83,7 +86,7 @@ Dans les deux cas, une ordonnance de **plus de 7 jours** ne peut pas être remis
 
 ### Voir ce qui a été remis aujourd'hui
 
-Cliquez sur **Délivré**. Les patients servis à la **Date de travail** (aujourd'hui par défaut) apparaissent, le plus récent en haut. Pour réimprimer une ordonnance extérieure, choisissez le patient ici, puis **💊 Ordonnance ext.**
+Cliquez sur **Délivré**. Les patients servis à la **Date de travail** (aujourd'hui par défaut) apparaissent, le plus récent en haut, avec les médicaments et les consommables remis. Pour réimprimer une ordonnance extérieure, choisissez le patient ici, puis **💊 Ordonnance ext.**
 
 ### Entrée de médicaments, inventaire, rebut
 
@@ -109,7 +112,7 @@ Les consommables (type **Consommable**, créés dans **Paramètres** → **Codes
 1. En haut, cliquez sur **🩹 Consommables** (à côté de **📦 Stock**). À gauche la liste avec le stock de chacun ; en rouge, ceux qui sont au **Stock minimum** ou en dessous (le nombre en haut de la liste les compte). Cherchez par nom ou par code.
 2. Cliquez sur un consommable. À droite : le stock actuel, les boutons **Entrée** (marchandise reçue), **Inventaire** (quantité comptée en rayon, avec une note obligatoire) et **Mise au rebut** (quantité jetée, avec le motif), puis le **Registre du stock**.
 3. Vous n'avez rien à faire quand le médecin pose un consommable sur une consultation : il **sort du stock tout seul** (ligne **Utilisé (consultation)**, avec le patient). S'il retire la ligne ou change la quantité, le stock **revient** (**Retour**) ou bouge de la différence. S'il en utilise plus que le registre n'en a, le stock s'arrête à 0 et la colonne **Manque au registre** garde l'écart : faites un **Inventaire**.
-4. Le prix, le nom, l'unité et le stock minimum se changent dans **Paramètres → Codes d'actes** (bouton **Consommable**). Un consommable posé en consultation n'arrive **jamais** dans la liste des médicaments à remettre : il n'y a rien à remettre, seulement à compter.
+4. Le prix, le nom, l'unité et le stock minimum se changent dans **Paramètres → Codes d'actes** (bouton **Consommable**). Depuis la version 1.10.0, un consommable posé en consultation apparaît aussi dans **En attente**, sous les médicaments du patient, pour être préparé et remis avec eux (« Remettre les médicaments », étape 6). Cela ne change rien au stock : il est sorti quand le médecin l'a saisi.
 3. Pour un examen fait sur un appareil (échographe, radio, endoscope…) : dans **Feed d'ordres / Modality**, choisissez la **Modalité** (la liste montre les codes seuls : US pour l'échographie, CR pour la radiographie, ES pour l'endoscopie…), la **Région**, et activez **Créer le Feed Worklist**. Le patient apparaît alors dans la liste de l'appareil.
 4. **La modalité doit être exactement celle que l'appareil demande, lettre pour lettre.** Si elle n'est pas dans la liste, choisissez **Autre — saisir la valeur…** et tapez-la (lettres, chiffres ; par exemple `AS` pour certains rectoscopes).
 5. Si le patient n'apparaît pas sur l'appareil : sur le PC serveur, **device-watch** (dossier PACS) affiche la valeur *Modality* que l'appareil a demandée. Mettez cette valeur, telle quelle, dans le code d'acte. Voir le guide PACS (connexion d'un appareil).

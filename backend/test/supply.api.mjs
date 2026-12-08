@@ -110,15 +110,15 @@ const line = (await call('POST', '/consultations/' + c.id + '/orders', {
 }, A)).data;
 check('supply line added', line && line.id && line.code_type === 'supply', line);
 check('2 used', await stockOf(gloves.id) === s0 - 2);
-// The pharmacy's dispensing lists read the prescription table only; a supply is an
-// order_item, like a procedure, so the consultation must not appear there (the
-// pharmacist counts supplies in the Supplies tab, never dispenses them).
+// Since 1.10.0 the pharmacy's lists show a consultation's supplies with its medicines, but
+// only once the doctor has finished it: this one is still open, so it is not there yet
+// (backend/test/pharmacy.api.mjs T6 covers the finished ones).
 const pend = await call('GET', '/pharmacy/pending', null, A);
 const pendMine = (pend.data || []).filter(g => g.consultation_id === c.id);
-check('supply order not in the pharmacy pending list (' + pend.status + ')', pend.status === 200 && pendMine.length === 0, pendMine);
+check('open consultation: its supply is not at the pharmacy yet (' + pend.status + ')', pend.status === 200 && pendMine.length === 0, pendMine);
 const pendPt = await call('GET', '/pharmacy/patient/' + p.id + '/pending', null, A);
 const pendPtGroups = Array.isArray(pendPt.data) ? pendPt.data : (pendPt.data && pendPt.data.groups) || [];
-check('nor in the patient\'s pending prescriptions', pendPt.status === 200 && pendPtGroups.filter(g => g.consultation_id === c.id).length === 0, pendPt.data);
+check('nor among the patient\'s waiting lines', pendPt.status === 200 && pendPtGroups.filter(g => g.consultation_id === c.id).length === 0, pendPt.data);
 // quantity 2 -> 3 pieces: one more leaves
 r = await call('PUT', '/consultations/order/' + line.id, { dose: '', frequency: 1, days: 1, quantity: 3, memo: '', unit_price: gloves.price }, A);
 check('count changed 2 -> 3', r.status === 200 && Number(r.data.quantity) === 3, r.data && r.data.quantity);

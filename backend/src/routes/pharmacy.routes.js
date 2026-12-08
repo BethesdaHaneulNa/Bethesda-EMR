@@ -116,25 +116,12 @@ function wholeNumber(v, min) {
 // migration 032): updated_at moved whenever the record was saved again, which
 // reshuffled the queue (L9). Consultations finished before 032 have no
 // completed_at; they show updated_at and sort after the others.
-function pendingQuery(where) {
-  return `SELECT
-         c.id AS consultation_id,
-         COALESCE(c.completed_at, c.updated_at) AS consultation_time,
-         v.id AS visit_id,
-         v.visit_date,
-         (CURRENT_DATE - v.visit_date) AS days_ago,
-         p.id AS patient_id,
-         p.chart_no,
-         p.last_name,
-         p.first_name,
-         p.gender,
-         p.date_of_birth,
-         p.allergies,
-         s.name AS doctor_name,
-         COUNT(rx.id) AS rx_count,
-         COALESCE(SUM((COALESCE(rx.total_qty,0)) * COALESCE(rx.unit_price,0)),0) AS drug_total,
-         JSON_AGG(
-           JSON_BUILD_OBJECT(
+//
+// Supplies (1.10.0, asked from the clinic 2026-12-08): the disposables the doctor put
+// on the consultation wait here with the medicines - `supplies`, the supply lines not
+// yet handed out (order_item.dispensed_at, 069). A consultation with supplies and no
+// prescription is in the list too. `prescriptions` is then an empty list, never null.
+const RX_LINE = `JSON_BUILD_OBJECT(
              'id', rx.id,
              'drug_id', rx.drug_id,
              'drug_code', rx.drug_code,
@@ -150,16 +137,66 @@ function pendingQuery(where) {
              'pack_unit', rx.pack_unit,
              'pack_label', rx.pack_label,
              'status', rx.status,
-             'created_at', rx.created_at
-           ) ORDER BY rx.sort_order, rx.id
-         ) AS prescriptions
+             'created_at', rx.created_at,
+             'dispensed_at', rx.dispensed_at
+           ) ORDER BY rx.sort_order, rx.id`;
+// pieces: the whole number the shelf count moved by (supply.routes.js piecesOf).
+const SUPPLY_LINE = `JSON_BUILD_OBJECT(
+             'id', o.id,
+             'order_code_id', o.order_code_id,
+             'order_code', o.order_code,
+             'order_name', o.order_name,
+             'quantity', o.quantity,
+             'days', o.days,
+             'total_qty', o.total_qty,
+             'pieces', GREATEST(1, CEIL(COALESCE(o.total_qty, o.quantity, 1)))::int,
+             'unit', oc.unit,
+             'unit_price', o.unit_price,
+             'memo', o.memo,
+             'created_at', o.created_at,
+             'dispensed_at', o.dispensed_at
+           ) ORDER BY o.id`;
+// A supply line that counts for the pharmacy: not cancelled (status can be NULL).
+const SUPPLY_LIVE = `o.code_type = 'supply' AND COALESCE(o.status, 'ordered') <> 'cancelled'`;
+
+function pendingQuery(where) {
+  return `SELECT
+         c.id AS consultation_id,
+         COALESCE(c.completed_at, c.updated_at) AS consultation_time,
+         v.id AS visit_id,
+         v.visit_date,
+         (CURRENT_DATE - v.visit_date) AS days_ago,
+         p.id AS patient_id,
+         p.chart_no,
+         p.last_name,
+         p.first_name,
+         p.gender,
+         p.date_of_birth,
+         p.allergies,
+         s.name AS doctor_name,
+         rxa.rx_count,
+         rxa.drug_total,
+         COALESCE(rxa.prescriptions, '[]'::json) AS prescriptions,
+         sa.supply_count,
+         COALESCE(sa.supplies, '[]'::json) AS supplies
        FROM consultation c
        JOIN visit v ON v.id = c.visit_id
        JOIN patient p ON p.id = c.patient_id
        LEFT JOIN staff s ON s.id = c.doctor_id
-       JOIN prescription rx ON rx.consultation_id = c.id AND rx.status = 'ordered'
+       CROSS JOIN LATERAL (
+         SELECT COUNT(rx.id) AS rx_count,
+                COALESCE(SUM((COALESCE(rx.total_qty,0)) * COALESCE(rx.unit_price,0)),0) AS drug_total,
+                JSON_AGG(${RX_LINE}) AS prescriptions
+           FROM prescription rx
+          WHERE rx.consultation_id = c.id AND rx.status = 'ordered') rxa
+       CROSS JOIN LATERAL (
+         SELECT COUNT(o.id) AS supply_count,
+                JSON_AGG(${SUPPLY_LINE}) AS supplies
+           FROM order_item o
+           LEFT JOIN order_code oc ON oc.id = o.order_code_id
+          WHERE o.consultation_id = c.id AND ${SUPPLY_LIVE} AND o.dispensed_at IS NULL) sa
        WHERE c.status = 'completed' AND ${where}
-       GROUP BY c.id, v.id, p.id, s.name`;
+         AND (rxa.rx_count > 0 OR sa.supply_count > 0)`;
 }
 
 // The work date (2026-10-01, as on the reception and payment screens): the lists show
@@ -187,7 +224,7 @@ router.get('/day', canDispense, async (req, res) => {
 });
 
 // GET /api/pharmacy/pending?date= - completed consultations of the work date's visits
-// that still have undispensed prescriptions
+// that still have undispensed prescriptions or supplies not yet handed out
 router.get('/pending', canDispense, async (req, res) => {
   const day = workDate(req);
   if (day === false) return res.status(400).json({ error: BAD_DATE });
@@ -202,7 +239,7 @@ router.get('/pending', canDispense, async (req, res) => {
   }
 });
 
-// GET /api/pharmacy/patient/:patientId/pending - this patient's waiting prescriptions
+// GET /api/pharmacy/patient/:patientId/pending - this patient's waiting prescriptions (and supplies)
 // from today back PAST_RX_DAYS days, for the patient search: the day's queue shows
 // today only, so a prescription not collected on the day is reached this way.
 // Anything older is only counted, so the screen can say it exists and send the
@@ -237,10 +274,13 @@ router.get('/completed', canDispense, async (req, res) => {
   const day = workDate(req);
   if (day === false) return res.status(400).json({ error: BAD_DATE });
   try {
+    // Supplies handed out that day are listed with the medicines (1.10.0); a consultation
+    // with supplies only is in the list too. Only lines somebody handed out: the supply
+    // lines older than 069 carry a date and no staff, and stay out.
     const result = await pool.query(
       `SELECT
          c.id AS consultation_id,
-         MAX(rx.dispensed_at) AS dispensed_at,
+         GREATEST(rxa.dispensed_at, sa.dispensed_at) AS dispensed_at,
          v.id AS visit_id,
          v.visit_date,
          (CURRENT_DATE - v.visit_date) AS days_ago,
@@ -255,40 +295,45 @@ router.get('/completed', canDispense, async (req, res) => {
          -- One row per consultation even when lines added after the first
          -- dispense were handed out by someone else; grouping by the dispenser
          -- used to list the same consultation twice.
-         STRING_AGG(DISTINCT ds.name, ', ') AS dispensed_by_name,
-         COUNT(rx.id) AS rx_count,
-         JSON_AGG(
-           JSON_BUILD_OBJECT(
-             'id', rx.id,
-             'drug_id', rx.drug_id,
-             'drug_code', rx.drug_code,
-             'drug_name', rx.drug_name,
-             'dose', rx.dose,
-             'frequency', rx.frequency,
-             'days', rx.days,
-             'route', rx.route,
-             'total_qty', rx.total_qty,
-             'unit_price', rx.unit_price,
-             'memo', rx.memo,
-             'dispense_type', rx.dispense_type,
-             'pack_unit', rx.pack_unit,
-             'pack_label', rx.pack_label,
-             'status', rx.status,
-             'dispensed_at', rx.dispensed_at
-           ) ORDER BY rx.sort_order, rx.id
-         ) AS prescriptions
-       FROM consultation c
+         (SELECT STRING_AGG(DISTINCT n.name, ', ')
+            FROM (SELECT ds.name FROM prescription rx JOIN staff ds ON ds.id = rx.dispensed_by
+                   WHERE rx.consultation_id = c.id AND rx.status = 'dispensed'
+                     AND rx.dispensed_at >= d.day AND rx.dispensed_at < d.day + 1
+                  UNION
+                  SELECT ds.name FROM order_item o JOIN staff ds ON ds.id = o.dispensed_by
+                   WHERE o.consultation_id = c.id AND ${SUPPLY_LIVE}
+                     AND o.dispensed_at >= d.day AND o.dispensed_at < d.day + 1) n) AS dispensed_by_name,
+         rxa.rx_count,
+         COALESCE(rxa.prescriptions, '[]'::json) AS prescriptions,
+         sa.supply_count,
+         COALESCE(sa.supplies, '[]'::json) AS supplies
+       FROM (SELECT COALESCE($1::date, CURRENT_DATE) AS day) d
+       JOIN consultation c ON c.id IN (
+              -- Dispensed that day, whatever day the visit was: a prescription from three
+              -- days ago handed out this morning belongs on today's list.
+              SELECT rx.consultation_id FROM prescription rx
+               WHERE rx.status = 'dispensed' AND rx.dispensed_at >= d.day AND rx.dispensed_at < d.day + 1
+              UNION
+              SELECT o.consultation_id FROM order_item o
+               WHERE ${SUPPLY_LIVE} AND o.dispensed_by IS NOT NULL
+                 AND o.dispensed_at >= d.day AND o.dispensed_at < d.day + 1)
        JOIN visit v ON v.id = c.visit_id
        JOIN patient p ON p.id = c.patient_id
        LEFT JOIN staff s ON s.id = c.doctor_id
-       JOIN prescription rx ON rx.consultation_id = c.id AND rx.status = 'dispensed'
-       LEFT JOIN staff ds ON ds.id = rx.dispensed_by
-       -- Dispensed that day, whatever day the visit was: a prescription from three
-       -- days ago handed out this morning belongs on today's list.
-       WHERE rx.dispensed_at >= COALESCE($1::date, CURRENT_DATE)
-         AND rx.dispensed_at <  COALESCE($1::date, CURRENT_DATE) + 1
-       GROUP BY c.id, v.id, p.id, s.name
-       ORDER BY MAX(rx.dispensed_at) DESC NULLS LAST
+       CROSS JOIN LATERAL (
+         SELECT COUNT(rx.id) AS rx_count, MAX(rx.dispensed_at) AS dispensed_at,
+                JSON_AGG(${RX_LINE}) AS prescriptions
+           FROM prescription rx
+          WHERE rx.consultation_id = c.id AND rx.status = 'dispensed'
+            AND rx.dispensed_at >= d.day AND rx.dispensed_at < d.day + 1) rxa
+       CROSS JOIN LATERAL (
+         SELECT COUNT(o.id) AS supply_count, MAX(o.dispensed_at) AS dispensed_at,
+                JSON_AGG(${SUPPLY_LINE}) AS supplies
+           FROM order_item o
+           LEFT JOIN order_code oc ON oc.id = o.order_code_id
+          WHERE o.consultation_id = c.id AND ${SUPPLY_LIVE} AND o.dispensed_by IS NOT NULL
+            AND o.dispensed_at >= d.day AND o.dispensed_at < d.day + 1) sa
+       ORDER BY GREATEST(rxa.dispensed_at, sa.dispensed_at) DESC NULLS LAST
        LIMIT 300`,
       [day]
     );
@@ -315,7 +360,9 @@ router.get('/patient/:patientId/recent-rx', canDispense, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// PUT /api/pharmacy/consultations/:id/dispense - mark all pending prescriptions as dispensed
+// PUT /api/pharmacy/consultations/:id/dispense - mark all pending prescriptions as dispensed,
+// and the consultation's waiting supplies as handed out (1.10.0). The supplies' count is not
+// touched here: it left the shelf when the doctor put the line on the consultation.
 router.put('/consultations/:id/dispense', canDispense, async (req, res) => {
   if (!wholeNumber(req.params.id, 1)) return res.status(400).json({ error: 'id must be a number' });
   const client = await pool.connect();
@@ -331,7 +378,17 @@ router.put('/consultations/:id/dispense', canDispense, async (req, res) => {
       [req.params.id]
     );
 
-    if (rxResult.rows.length === 0) {
+    // The supply lines still waiting, locked like the prescriptions: of two people
+    // finishing the same patient at once, the second waits here and then finds none.
+    const supResult = await client.query(
+      `SELECT o.id FROM order_item o
+        WHERE o.consultation_id = $1 AND ${SUPPLY_LIVE} AND o.dispensed_at IS NULL
+        ORDER BY o.id
+        FOR UPDATE`,
+      [req.params.id]
+    );
+
+    if (rxResult.rows.length === 0 && supResult.rows.length === 0) {
       // Also what the second of two people dispensing the same patient at once
       // gets: the lock above waits for the first, then finds nothing 'ordered'.
       await client.query('ROLLBACK');
@@ -404,10 +461,18 @@ router.put('/consultations/:id/dispense', canDispense, async (req, res) => {
       [req.user.id, req.params.id]
     );
 
+    const handed = supResult.rows.length ? await client.query(
+      `UPDATE order_item SET dispensed_at = NOW(), dispensed_by = $1
+        WHERE id = ANY($2::int[]) AND dispensed_at IS NULL
+        RETURNING id, order_code, order_name, total_qty, quantity, dispensed_at`,
+      [req.user.id, supResult.rows.map(r => r.id)]
+    ) : { rows: [] };
+
     await client.query('COMMIT');
     res.json({
       success: true, dispensed_count: updated.rows.length,
       prescriptions: updated.rows, shortages,
+      supplies_count: handed.rows.length, supplies: handed.rows,
     });
   } catch (err) {
     await client.query('ROLLBACK');
